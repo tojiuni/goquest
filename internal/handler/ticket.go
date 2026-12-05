@@ -278,6 +278,36 @@ func (h *TicketHandler) List(w http.ResponseWriter, r *http.Request) {
 			f.ProjectID = &u
 		}
 	}
+	if f.ProjectID == nil && (q.Get("workspace") != "" || q.Get("workspace_slug") != "" || q.Get("project") != "") {
+		// Name-based project filter (goq-ticket-lean-summary-view): same resolution
+		// as the create path. project_id, when given, wins.
+		if h.resolver == nil {
+			writeError(w, http.StatusInternalServerError, "project name filter unavailable")
+			return
+		}
+		ref := resolve.Ref{
+			WorkspaceSlug: q.Get("workspace_slug"),
+			WorkspaceName: q.Get("workspace"),
+			ProjectName:   q.Get("project"),
+		}
+		pid, rerr := h.resolver.ResolveProjectID(r.Context(), ref)
+		if rerr != nil {
+			switch {
+			case errors.Is(rerr, resolve.ErrIncompleteRef),
+				errors.Is(rerr, resolve.ErrWorkspaceNotFound),
+				errors.Is(rerr, resolve.ErrProjectNotFound):
+				writeError(w, http.StatusBadRequest, rerr.Error())
+			default:
+				writeError(w, http.StatusInternalServerError, "resolve project: "+rerr.Error())
+			}
+			return
+		}
+		if pid == nil {
+			writeError(w, http.StatusBadRequest, "project filter did not resolve to a project")
+			return
+		}
+		f.ProjectID = pid
+	}
 	if wid := q.Get("workspace_id"); wid != "" {
 		if u, err := uuid.Parse(wid); err == nil {
 			f.WorkspaceID = &u
@@ -358,6 +388,21 @@ func (h *TicketHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if q.Get("view") == "summary" {
+		// Lean projection: no description or other heavy fields (goq-ticket-lean-summary-view).
+		views := make([]ticket.SummaryView, 0, len(tickets))
+		for _, t := range tickets {
+			views = append(views, ticket.SummaryOf(t))
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"tickets": views,
+			"total":   total,
+			"limit":   f.Limit,
+			"offset":  f.Offset,
+		})
+		return
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"tickets": tickets,
 		"total":   total,
@@ -373,6 +418,10 @@ func (h *TicketHandler) Get(w http.ResponseWriter, r *http.Request) {
 	t := auth.TicketFrom(r)
 	if t == nil {
 		writeError(w, http.StatusInternalServerError, "ticket context missing (RequireTicketView not applied)")
+		return
+	}
+	if r.URL.Query().Get("view") == "summary" {
+		writeJSON(w, http.StatusOK, ticket.SummaryOf(t))
 		return
 	}
 	var links []vcs.VcsLink

@@ -235,11 +235,15 @@ func (s *Service) Create(ctx context.Context, req CreateTicketReq, requesterID s
 		dueAt := req.StartAt.Add(12 * time.Hour)
 		req.DueAt = &dueAt
 	}
+	if err := ValidateSummary(req.Summary); err != nil {
+		return nil, err
+	}
 	t := &Ticket{
 		ID:             uuid.New(),
 		TitleName:      req.TitleName,
 		Title:          req.Title,
 		Description:    req.Description,
+		Summary:        EffectiveSummary(nullableSummary(req.Summary), req.Description),
 		Type:           req.Type,
 		Status:         StatusPending,
 		Priority:       req.Priority,
@@ -402,6 +406,11 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateTicketReq,
 	}
 	if req.Title != nil && strings.TrimSpace(*req.Title) == "" {
 		return nil, fmt.Errorf("%w: title cannot be empty", ErrValidation)
+	}
+	if req.Summary != nil {
+		if err := ValidateSummary(*req.Summary); err != nil {
+			return nil, err
+		}
 	}
 	if req.TitleName != nil {
 		if *req.TitleName != "" && !titleNameRe.MatchString(*req.TitleName) {

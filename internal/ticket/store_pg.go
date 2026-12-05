@@ -79,10 +79,10 @@ func (s *pgStore) Create(ctx context.Context, t *Ticket) error {
 			domain, agent_context, metadata,
 			project_id, parent_id, visibility, completion_mode,
 			completion_spec, reward_xp, due_at, start_at, callback_url,
-			created_at, updated_at, requester_org_id, assignee_org_id
+			created_at, updated_at, requester_org_id, assignee_org_id, summary
 		) VALUES (
 			$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,
-			$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28
+			$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29
 		)`,
 		t.ID, titleName, t.Title, t.Description, string(t.Type), string(t.Status), string(t.Priority), string(riskTier),
 		string(t.AssigneeType), t.AssigneeID, t.RequesterID, sourceBot,
@@ -90,6 +90,7 @@ func (s *pgStore) Create(ctx context.Context, t *Ticket) error {
 		t.ProjectID, t.ParentID, string(visibility), string(mode),
 		specJSON, t.RewardXP, t.DueAt, t.StartAt, callbackURL,
 		t.CreatedAt, t.UpdatedAt, t.RequesterOrgID, t.AssigneeOrgID,
+		nullableSummary(t.Summary),
 	)
 	if err != nil {
 		if isUniqueViolation(err, "tickets_project_title_name_key") {
@@ -201,7 +202,7 @@ const ticketSelectSQL = `
 	       t.project_id, t.parent_id, t.visibility, t.completion_mode,
 	       t.completion_spec, t.reward_xp, t.due_at, t.start_at, t.callback_url,
 	       t.created_at, t.updated_at, t.completed_at, t.cancellation_note,
-	       t.requester_org_id, t.assignee_org_id,
+	       t.requester_org_id, t.assignee_org_id, t.summary,
 	       COALESCE(
 	         json_agg(json_build_object('id',tg.id,'name',tg.name,'color',tg.color))
 	         FILTER (WHERE tg.id IS NOT NULL),
@@ -356,6 +357,10 @@ func (s *pgStore) Update(ctx context.Context, id uuid.UUID, req UpdateTicketReq)
 	if req.Description != nil {
 		newDescription = *req.Description
 	}
+	newSummary := current.storedSummary
+	if req.Summary != nil {
+		newSummary = nullableSummary(*req.Summary)
+	}
 	newTitleName := current.TitleName
 	if req.TitleName != nil {
 		newTitleName = *req.TitleName
@@ -488,7 +493,7 @@ func (s *pgStore) Update(ctx context.Context, id uuid.UUID, req UpdateTicketReq)
 			updated_at=$18, completed_at=$19,
 			cancellation_note=$20, risk_tier=$21,
 			project_id=$22, assignee_org_id=$23, parent_id=$24,
-			priority=$25
+			priority=$25, summary=$26
 		WHERE id=$1`,
 		id,
 		titleNamePtr, newTitle, newDescription,
@@ -499,7 +504,7 @@ func (s *pgStore) Update(ctx context.Context, id uuid.UUID, req UpdateTicketReq)
 		now, completedAt,
 		cancellationNote, string(newRiskTier),
 		newProjectID, newAssigneeOrgID, newParentID,
-		string(newPriority),
+		string(newPriority), newSummary,
 	)
 	if err != nil {
 		if isUniqueViolation(err, "tickets_project_title_name_key") {
@@ -821,6 +826,7 @@ func scanTicket(s scanner) (*Ticket, error) {
 		callbackURL      *string
 		tagsBytes        []byte
 		cancellationNote *string
+		summaryCol       *string
 	)
 
 	err := s.Scan(
@@ -831,6 +837,7 @@ func scanTicket(s scanner) (*Ticket, error) {
 		&specBytes, &t.RewardXP, &t.DueAt, &t.StartAt, &callbackURL,
 		&t.CreatedAt, &t.UpdatedAt, &t.CompletedAt, &cancellationNote,
 		&t.RequesterOrgID, &t.AssigneeOrgID,
+		&summaryCol,
 		&tagsBytes,
 		&t.ChildCount,
 		&t.ProjectName, &t.WorkspaceName, &t.ParentTitle,
@@ -848,6 +855,8 @@ func scanTicket(s scanner) (*Ticket, error) {
 	if cancellationNote != nil {
 		t.CancellationNote = cancellationNote
 	}
+	t.storedSummary = summaryCol
+	t.Summary = EffectiveSummary(summaryCol, t.Description)
 	if domain != nil {
 		t.Domain = Domain(*domain)
 	}
