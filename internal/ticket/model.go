@@ -156,6 +156,12 @@ type Ticket struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
+
+	// Summary is the one-line summary: the stored value, or derived from Description
+	// when unset (see EffectiveSummary). storedSummary keeps the raw column value so an
+	// update that omits summary does not overwrite it.
+	Summary       string  `json:"summary"`
+	storedSummary *string `json:"-"`
 }
 
 // Tag is a workspace-scoped label attached to tickets.
@@ -196,6 +202,7 @@ type CreateTicketReq struct {
 	TagIDs         []uuid.UUID    `json:"tag_ids,omitempty"`
 	TagNames       []string       `json:"tag_names,omitempty"`
 	RefIDs         []string       `json:"ref_ids,omitempty"`
+	Summary        string         `json:"summary,omitempty"`
 }
 
 // BulkCreateSource identifies what produced a bulk-create request, for
@@ -286,6 +293,7 @@ type UpdateTicketReq struct {
 	// &[]string{} = clear all refs; &[]string{...} = replace with that ordered set.
 	RefIDs           *[]string `json:"ref_ids,omitempty"`
 	CancellationNote *string   `json:"cancellation_note,omitempty"`
+	Summary          *string   `json:"summary,omitempty"`
 }
 
 // VisibleTicketIDs carries the caller's SpiceDB-visible ticket ids, split by the
