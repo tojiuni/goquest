@@ -198,7 +198,7 @@ func TestCreate_TagResolveProjectNotFound_400(t *testing.T) {
 	pid := uuid.New()
 	resolver := &stubResolver{id: &pid}
 	tags := stubTagResolver{err: project.ErrNotFound}
-	h := handler.NewTicketHandler(nil, nil, nil, resolver, tags, nil, nil, nil)
+	h := handler.NewTicketHandler(nil, nil, nil, resolver, tags, nil, nil, nil).WithProjectWriteChecker(allowAllWrite{})
 
 	r := ticketRouter(h)
 	req := httptest.NewRequest(http.MethodPost, "/tickets", tagNamesRefBody(t))
@@ -245,7 +245,7 @@ func TestCreate_DuplicateTitleNameReplays(t *testing.T) {
 	}
 	store := newMemStore(existing)
 	svc := ticket.NewService(store, nil, nil, nil, nil, nil)
-	h := handler.NewTicketHandler(svc, nil, nil, &stubResolver{}, nil, nil, nil, nil)
+	h := handler.NewTicketHandler(svc, nil, nil, &stubResolver{}, nil, nil, nil, nil).WithProjectWriteChecker(allowAllWrite{})
 
 	r := ticketRouter(h)
 	body, _ := json.Marshal(map[string]any{
@@ -343,7 +343,7 @@ func TestCreate_WritesSpiceDBSynchronously(t *testing.T) {
 	store := newMemStore()
 	svc := ticket.NewService(store, stubPublisher{}, nil, nil, nil, nil)
 	w := &recordingWriter{entered: make(chan struct{}), release: make(chan struct{})}
-	h := handler.NewTicketHandler(svc, nil, w, &stubResolver{id: &pid}, nil, nil, nil, nil)
+	h := handler.NewTicketHandler(svc, nil, w, &stubResolver{id: &pid}, nil, nil, nil, nil).WithProjectWriteChecker(allowAllWrite{})
 
 	r := ticketRouter(h)
 	body, _ := json.Marshal(map[string]any{
@@ -394,4 +394,12 @@ func TestCreate_WritesSpiceDBSynchronously(t *testing.T) {
 	if w.gotTID == uuid.Nil {
 		t.Error("WriteTicket ticketID was nil")
 	}
+}
+
+// allowAllWrite is a ProjectWriteChecker that always allows, for tests that
+// exercise ticket creation paths other than the write gate.
+type allowAllWrite struct{}
+
+func (allowAllWrite) CanWriteProject(context.Context, uuid.UUID, string) (bool, error) {
+	return true, nil
 }

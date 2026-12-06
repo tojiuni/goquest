@@ -64,6 +64,14 @@ type TicketHandler struct {
 	cogito    CogitoSplitter
 	// approvals mirrors POST /approve sign-offs as approval records; optional.
 	approvals ApproveRecorder
+	// projectWrite gates ticket creation inside a project (POST /tickets).
+	projectWrite ProjectWriteChecker
+}
+
+// WithProjectWriteChecker enables the project write gate on ticket creation.
+func (h *TicketHandler) WithProjectWriteChecker(c ProjectWriteChecker) *TicketHandler {
+	h.projectWrite = c
+	return h
 }
 
 func (h *TicketHandler) WithRequesterResolver(r *RequesterResolver) *TicketHandler {
@@ -122,6 +130,24 @@ func (h *TicketHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	requesterID := auth.RequesterID(r)
+
+	// Write authz: creating a ticket in a project requires project member
+	// (or workspace owner/admin). Project-less legacy tickets are not gated here.
+	if req.ProjectID != nil {
+		if h.projectWrite == nil {
+			writeError(w, http.StatusInternalServerError, "project write check not configured")
+			return
+		}
+		ok, werr := h.projectWrite.CanWriteProject(r.Context(), *req.ProjectID, requesterID)
+		if werr != nil {
+			writeError(w, http.StatusInternalServerError, "check project write access: "+werr.Error())
+			return
+		}
+		if !ok {
+			writeError(w, http.StatusForbidden, "forbidden: caller cannot create tickets in this project")
+			return
+		}
+	}
 
 	// External-org callers get their org stamped server-side; the json:"-" tag
 	// on the field makes client-supplied values unreachable.
