@@ -298,7 +298,8 @@ func main() {
 	}
 
 	ticketH := handler.NewTicketHandler(svc, sdbChecker, sdbWriter, projectResolver, tagResolver, auditLogger, vcsSvc, cogitoClient).WithApprovalRecorder(approvalSvc).
-		WithProjectWriteChecker(handler.StoreProjectWriteChecker{Projects: pjStore, Workspaces: wsStore})
+		WithProjectWriteChecker(handler.StoreProjectWriteChecker{Projects: pjStore, Workspaces: wsStore}).
+		WithProjectWriteEnforce(os.Getenv("GOQUEST_PROJECT_WRITE_ENFORCE") == "true")
 	requireTicketView := auth.RequireTicketView(svc, sdbChecker)
 	requireTicketManage := auth.RequireTicketManage(svc, sdbChecker)
 	idempotent := idempotency.Middleware(idempotency.NewRedisStore(rdb))
