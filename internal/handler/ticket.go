@@ -64,6 +64,24 @@ type TicketHandler struct {
 	cogito    CogitoSplitter
 	// approvals mirrors POST /approve sign-offs as approval records; optional.
 	approvals ApproveRecorder
+	// projectWrite gates ticket creation inside a project (POST /tickets).
+	projectWrite ProjectWriteChecker
+	// projectWriteEnforce turns the gate into a 403/500 response. When false
+	// (default) denials are only logged.
+	projectWriteEnforce bool
+}
+
+// WithProjectWriteChecker sets the checker used by the project write gate.
+func (h *TicketHandler) WithProjectWriteChecker(c ProjectWriteChecker) *TicketHandler {
+	h.projectWrite = c
+	return h
+}
+
+// WithProjectWriteEnforce switches the project write gate from log-only to
+// enforcing (403 on denial).
+func (h *TicketHandler) WithProjectWriteEnforce(on bool) *TicketHandler {
+	h.projectWriteEnforce = on
+	return h
 }
 
 func (h *TicketHandler) WithRequesterResolver(r *RequesterResolver) *TicketHandler {
@@ -122,6 +140,34 @@ func (h *TicketHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	requesterID := auth.RequesterID(r)
+
+	// Write authz: creating a ticket in a project requires project member
+	// (or workspace owner/admin). Project-less legacy tickets are not gated here.
+	// Log-only mode (enforce=false, the default): a would-be denial is logged
+	// with requester and project so the affected accounts can be listed before
+	// enforcement; the request proceeds unchanged.
+	if req.ProjectID != nil {
+		if h.projectWrite == nil {
+			if h.projectWriteEnforce {
+				writeError(w, http.StatusInternalServerError, "project write check not configured")
+				return
+			}
+		} else {
+			ok, werr := h.projectWrite.CanWriteProject(r.Context(), *req.ProjectID, requesterID)
+			switch {
+			case werr != nil && h.projectWriteEnforce:
+				writeError(w, http.StatusInternalServerError, "check project write access: "+werr.Error())
+				return
+			case werr != nil:
+				log.Printf("project-write check error (log-only): requester=%s project=%s: %v", requesterID, *req.ProjectID, werr)
+			case !ok && h.projectWriteEnforce:
+				writeError(w, http.StatusForbidden, "forbidden: caller cannot create tickets in this project")
+				return
+			case !ok:
+				log.Printf("project-write would-deny (log-only): requester=%s project=%s", requesterID, *req.ProjectID)
+			}
+		}
+	}
 
 	// External-org callers get their org stamped server-side; the json:"-" tag
 	// on the field makes client-supplied values unreachable.
