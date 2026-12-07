@@ -67,13 +67,30 @@ type ProjectMember struct {
 	UserID string
 }
 
+// HandleResolver maps session-account handles (e.g. "ws-motor-iim") to the
+// actor ids they name. It is asked only about the ids of existing project
+// members, so a handle can resolve only to someone already eligible.
+type HandleResolver interface {
+	// HandlesFor returns handle -> actor id for the given actor ids. Ids with no
+	// known handle are omitted.
+	HandlesFor(ctx context.Context, actorIDs []string) (map[string]string, error)
+}
+
 type Service struct {
 	store   Store
 	members MemberLister
+	handles HandleResolver
 }
 
 func NewService(store Store, members MemberLister) *Service {
 	return &Service{store: store, members: members}
+}
+
+// WithHandleResolver enables @handle -> member id resolution for tokens that
+// are not an exact member id. Without it, such tokens are dropped as before.
+func (svc *Service) WithHandleResolver(h HandleResolver) *Service {
+	svc.handles = h
+	return svc
 }
 
 // CreateFromBody parses body for @mention tokens, keeps only ids that are
@@ -101,8 +118,24 @@ func (svc *Service) CreateFromBody(
 		return nil, fmt.Errorf("mention: list project members: %w", err)
 	}
 	memberSet := make(map[string]bool, len(members))
+	memberIDs := make([]string, 0, len(members))
 	for _, m := range members {
 		memberSet[m.UserID] = true
+		memberIDs = append(memberIDs, m.UserID)
+	}
+
+	// Handles are looked up once, and only when some token is not an exact
+	// member id. The map is built from existing project members, so a handle
+	// can never resolve to a non-member. A lookup failure falls back to
+	// dropping (logged), the same as before handles existed.
+	var handleMap map[string]string
+	if svc.handles != nil && needsHandleLookup(ids, memberSet) {
+		hm, herr := svc.handles.HandlesFor(ctx, memberIDs)
+		if herr != nil {
+			log.Printf("mention: handle lookup failed on ticket %s: %v", ticketID, herr)
+		} else {
+			handleMap = hm
+		}
 	}
 
 	now := time.Now().UTC()
@@ -111,6 +144,9 @@ func (svc *Service) CreateFromBody(
 	logged, dropped := 0, 0
 	for _, raw := range ids {
 		id, reason := resolveCandidate(raw, memberSet, authorID)
+		if id == "" && handleMap != nil {
+			id, reason = resolveHandle(raw, handleMap, memberSet, authorID)
+		}
 		if id == "" {
 			// A silent drop here hid goq-session-mention-row-not-created. Log the
 			// token (never the body), masked and truncated, capped per comment.
@@ -188,6 +224,45 @@ func resolveCandidate(raw string, eligible map[string]bool, authorID string) (st
 		}
 		if eligible[c] {
 			return c, ""
+		}
+	}
+	return "", "not an eligible member"
+}
+
+// needsHandleLookup reports whether any token is not an exact (or
+// trailing-punctuation-trimmed) member id, i.e. whether a handle lookup could
+// change the outcome.
+func needsHandleLookup(ids []string, eligible map[string]bool) bool {
+	for _, raw := range ids {
+		if eligible[raw] {
+			continue
+		}
+		if t := strings.TrimRight(raw, trailingPunct); t != raw && eligible[t] {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// resolveHandle maps a handle token to the eligible member it names. The
+// result is still checked against the eligible set and the author, so this
+// can only ever resolve to an existing project member.
+func resolveHandle(raw string, handles map[string]string, eligible map[string]bool, authorID string) (string, string) {
+	candidates := []string{raw}
+	if trimmed := strings.TrimRight(raw, trailingPunct); trimmed != raw && trimmed != "" {
+		candidates = append(candidates, trimmed)
+	}
+	for _, c := range candidates {
+		actor, ok := handles[c]
+		if !ok {
+			continue
+		}
+		if actor == authorID {
+			return "", "self-mention"
+		}
+		if eligible[actor] {
+			return actor, ""
 		}
 	}
 	return "", "not an eligible member"
