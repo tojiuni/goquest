@@ -352,6 +352,10 @@ func main() {
 			requesterAccounts = handler.NewTenantRequesterAccounts(cfg.LymphhubOIDCHost, directoryClient)
 		}
 	}
+	// @ws-* handle mentions: resolve handles only among existing project members
+	// (goq-session-mention-row-not-created, 63a03d94).
+	mentionSvc.WithHandleResolver(directoryHandles{lookup: userLookup})
+
 	requesterResolver := handler.NewRequesterResolver(pjSvc, wsSvc, requesterAccounts)
 	ticketH.WithRequesterResolver(requesterResolver)
 	commentH.WithRequesterResolver(requesterResolver)
@@ -755,6 +759,28 @@ func main() {
 // as sufficient on its own.
 func canSeeInternal(r *http.Request, staff auth.StaffChecker) bool {
 	return !auth.IsExternalOnly(r.Context(), r, staff)
+}
+
+// directoryHandles adapts the lymphhub actor lookup to mention.HandleResolver:
+// handle (session-account username, e.g. ws-motor-iim) -> actor id, for the
+// given ids only.
+type directoryHandles struct{ lookup directory.Lookuper }
+
+func (d directoryHandles) HandlesFor(ctx context.Context, actorIDs []string) (map[string]string, error) {
+	if len(actorIDs) == 0 {
+		return nil, nil
+	}
+	actors, err := d.lookup.Lookup(ctx, actorIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(actors))
+	for _, a := range actors {
+		if a.Username != "" {
+			out[a.Username] = a.ID
+		}
+	}
+	return out, nil
 }
 
 // noopLookuper is the /users/lookup fallback when lymphhub's service client
