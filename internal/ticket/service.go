@@ -443,6 +443,10 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateTicketReq,
 		if err := s.store.SetTicketTags(ctx, id, *req.TagIDs); err != nil {
 			return nil, fmt.Errorf("replace tags: %w", err)
 		}
+		// Re-read so the response and updated event carry the new tag set.
+		if refreshed, gerr := s.store.Get(ctx, id); gerr == nil && refreshed != nil {
+			t = refreshed
+		}
 	}
 
 	// Replace-semantics: nil = leave untouched; empty = clear; non-empty = replace.
