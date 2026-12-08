@@ -287,7 +287,11 @@ type UpdateTicketReq struct {
 	DueAt          *time.Time      `json:"due_at,omitempty"`
 	StartAt        *time.Time      `json:"start_at,omitempty"`
 	CallbackURL    *string         `json:"callback_url,omitempty"`
-	TagIDs         []uuid.UUID     `json:"tag_ids,omitempty"`
+	// TagIDs and TagNames replace the ticket's full tag set on Update.
+	// Semantics: nil (field omitted) = leave tags untouched; &[]...{} = clear or
+	// replace with that set. When both are given the result is their union.
+	TagIDs   *[]uuid.UUID `json:"tag_ids,omitempty"`
+	TagNames *[]string    `json:"tag_names,omitempty"`
 	// RefIDs replaces the ticket's full ref-doc set on Update.
 	// Semantics: nil (field omitted) = leave refs untouched;
 	// &[]string{} = clear all refs; &[]string{...} = replace with that ordered set.
