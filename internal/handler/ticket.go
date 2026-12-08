@@ -499,6 +499,42 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 	ignored := unknownUpdateFields(raw)
 
 	actor := auth.RequesterID(r)
+	if req.TagNames != nil {
+		// tag_names resolve in the ticket's own project (the same workspace
+		// scope as create). Explicit tag_ids in the same body are merged in.
+		if h.tags == nil {
+			writeError(w, http.StatusBadRequest, "tag_names requires a resolvable project")
+			return
+		}
+		cur, gerr := h.svc.Get(r.Context(), id)
+		if gerr != nil {
+			if errors.Is(gerr, ticket.ErrNotFound) {
+				writeError(w, http.StatusNotFound, "ticket not found")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, gerr.Error())
+			return
+		}
+		if cur.ProjectID == nil {
+			writeError(w, http.StatusBadRequest, "tag_names requires a resolvable project")
+			return
+		}
+		resolved, terr := h.tags.ResolveTagIDs(r.Context(), *cur.ProjectID, actor, *req.TagNames)
+		if terr != nil {
+			if errors.Is(terr, project.ErrNotFound) {
+				writeError(w, http.StatusBadRequest, "resolve tag_names: "+terr.Error())
+			} else {
+				writeError(w, http.StatusInternalServerError, "resolve tag_names: "+terr.Error())
+			}
+			return
+		}
+		var merged []uuid.UUID
+		if req.TagIDs != nil {
+			merged = append(merged, *req.TagIDs...)
+		}
+		merged = dedupeTagIDs(append(merged, resolved...))
+		req.TagIDs = &merged
+	}
 	t, err := h.svc.Update(r.Context(), id, req, actor)
 	if err != nil {
 		if errors.Is(err, ticket.ErrNotFound) {

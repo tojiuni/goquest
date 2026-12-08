@@ -437,6 +437,14 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateTicketReq,
 		return nil, err
 	}
 
+	// Tags use the same replace-semantics as refs: nil = leave untouched;
+	// empty = clear; non-empty = replace with exactly that set.
+	if req.TagIDs != nil {
+		if err := s.store.SetTicketTags(ctx, id, *req.TagIDs); err != nil {
+			return nil, fmt.Errorf("replace tags: %w", err)
+		}
+	}
+
 	// Replace-semantics: nil = leave untouched; empty = clear; non-empty = replace.
 	// PATCH-replaced refs carry the caller's actor for created_by attribution;
 	// the handler records the corresponding audit entry.
