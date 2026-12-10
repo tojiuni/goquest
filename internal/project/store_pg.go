@@ -166,17 +166,29 @@ func (s *pgStore) ListMembers(ctx context.Context, projectID uuid.UUID) ([]*Memb
 }
 
 func (s *pgStore) SetMemberRole(ctx context.Context, projectID uuid.UUID, userID string, role Role) error {
-	_, err := s.db.Exec(ctx,
+	tag, err := s.db.Exec(ctx,
 		"UPDATE project_members SET role=$3 WHERE project_id=$1 AND user_id=$2",
 		projectID, userID, string(role))
-	return err
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *pgStore) RemoveMember(ctx context.Context, projectID uuid.UUID, userID string) error {
-	_, err := s.db.Exec(ctx,
+	tag, err := s.db.Exec(ctx,
 		"DELETE FROM project_members WHERE project_id=$1 AND user_id=$2",
 		projectID, userID)
-	return err
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // ── Scanner ────────────────────────────────────────────────────────
