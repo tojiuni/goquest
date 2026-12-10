@@ -3,7 +3,9 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/url"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -204,9 +206,12 @@ func (h *ProjectHandler) SetMemberRole(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid body")
 		return
 	}
-	targetUID := chi.URLParam(r, "uid")
+	targetUID, ok := memberUID(w, r)
+	if !ok {
+		return
+	}
 	if err := h.svc.SetMemberRole(r.Context(), pid, targetUID, req); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeMemberErr(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -219,10 +224,34 @@ func (h *ProjectHandler) RemoveMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid project id")
 		return
 	}
-	targetUID := chi.URLParam(r, "uid")
+	targetUID, ok := memberUID(w, r)
+	if !ok {
+		return
+	}
 	if err := h.svc.RemoveMember(r.Context(), pid, targetUID); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeMemberErr(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// memberUID returns the decoded :uid path segment. chi keeps the escaped form
+// (e.g. cv2418%40naver.com), so it must be unescaped before it is used as a
+// user ID; otherwise the store matches zero rows.
+func memberUID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	uid, err := url.PathUnescape(chi.URLParam(r, "uid"))
+	if err != nil || uid == "" {
+		writeError(w, http.StatusBadRequest, "invalid member uid")
+		return "", false
+	}
+	return uid, true
+}
+
+// writeMemberErr maps a member-store miss to 404 so a no-op is not reported as success.
+func writeMemberErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, project.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "member not found")
+		return
+	}
+	writeError(w, http.StatusInternalServerError, err.Error())
 }
