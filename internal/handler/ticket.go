@@ -535,6 +535,25 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 		merged = dedupeTagIDs(append(merged, resolved...))
 		req.TagIDs = &merged
 	}
+	if req.ProjectID != nil {
+		// A move into a project needs write access there, same standard as POST.
+		// A no-op move (already in that project) is not a move and is not gated.
+		cur, gerr := h.svc.Get(r.Context(), id)
+		if gerr != nil {
+			if errors.Is(gerr, ticket.ErrNotFound) {
+				writeError(w, http.StatusNotFound, "ticket not found")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, gerr.Error())
+			return
+		}
+		if cur.ProjectID == nil || *cur.ProjectID != *req.ProjectID {
+			if status, msg := h.moveTargetGate(r.Context(), *req.ProjectID, actor); status != 0 {
+				writeError(w, status, msg)
+				return
+			}
+		}
+	}
 	t, err := h.svc.Update(r.Context(), id, req, actor)
 	if err != nil {
 		if errors.Is(err, ticket.ErrNotFound) {
@@ -611,6 +630,30 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, t)
+}
+
+// moveTargetGate applies the POST project-write standard to the destination of
+// a project move. It returns status 0 to allow, or the HTTP status and message to
+// refuse. Like Create's gate it is log-only unless projectWriteEnforce is set.
+func (h *TicketHandler) moveTargetGate(ctx context.Context, target uuid.UUID, actor string) (int, string) {
+	if h.projectWrite == nil {
+		if h.projectWriteEnforce {
+			return http.StatusInternalServerError, "project write check not configured"
+		}
+		return 0, ""
+	}
+	ok, err := h.projectWrite.CanWriteProject(ctx, target, actor)
+	switch {
+	case err != nil && h.projectWriteEnforce:
+		return http.StatusInternalServerError, "check project write access: " + err.Error()
+	case err != nil:
+		log.Printf("project move write check error (log-only): requester=%s project=%s: %v", actor, target, err)
+	case !ok && h.projectWriteEnforce:
+		return http.StatusForbidden, "access denied"
+	case !ok:
+		log.Printf("project move would-deny (log-only): requester=%s project=%s", actor, target)
+	}
+	return 0, ""
 }
 
 // ticketWithIgnored is the PATCH response when the body carried fields the update
@@ -717,6 +760,15 @@ func (h *TicketHandler) BulkUpdate(w http.ResponseWriter, r *http.Request) {
 			}
 			if !ok {
 				res.Error = "access denied"
+				results = append(results, res)
+				continue
+			}
+		}
+		// Per-row: a destination the caller cannot write fails only that row,
+		// the same way a manage denial does; the other rows proceed.
+		if req.Patch.ProjectID != nil && (t.ProjectID == nil || *t.ProjectID != *req.Patch.ProjectID) {
+			if status, msg := h.moveTargetGate(r.Context(), *req.Patch.ProjectID, actor); status != 0 {
+				res.Error = msg
 				results = append(results, res)
 				continue
 			}
