@@ -597,19 +597,17 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 	tid, asg, reqr := t.ID, t.AssigneeID, t.RequesterID
 	movedProject := req.ProjectID != nil
 	newProject := t.ProjectID
+	// A project move is written before the response: the client's next request
+	// (e.g. cancel) is gated on the project relation, so a detached write could
+	// lose that race and be denied against the old project.
+	if movedProject && newProject != nil {
+		h.syncProjectMove(tid, *newProject, reqr)
+	}
 	go func() {
 		bgctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if wErr := h.writer.ReplaceTicketAssignee(bgctx, tid, asg); wErr != nil {
 			log.Printf("spicedb ReplaceTicketAssignee %s: %v (continuing)", tid, wErr)
-		}
-		if movedProject && newProject != nil {
-			if wErr := h.writer.ReplaceTicketProject(bgctx, tid, *newProject); wErr != nil {
-				log.Printf("spicedb ReplaceTicketProject %s: %v (continuing)", tid, wErr)
-			}
-			if wErr := h.writer.EnsureTicketRequester(bgctx, tid, reqr); wErr != nil {
-				log.Printf("spicedb EnsureTicketRequester %s: %v (continuing)", tid, wErr)
-			}
 		}
 	}()
 
@@ -630,6 +628,24 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, t)
+}
+
+// syncProjectMove writes a ticket's SpiceDB project and requester relations for
+// its new project. It runs synchronously so the relations are in place before the
+// response; failures are logged and do not fail the request (best-effort, as
+// before), so a failed write leaves the old project relation until the next update.
+func (h *TicketHandler) syncProjectMove(id, project uuid.UUID, requester string) {
+	if h.writer == nil {
+		return
+	}
+	bgctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if wErr := h.writer.ReplaceTicketProject(bgctx, id, project); wErr != nil {
+		log.Printf("spicedb ReplaceTicketProject %s: %v (continuing)", id, wErr)
+	}
+	if wErr := h.writer.EnsureTicketRequester(bgctx, id, requester); wErr != nil {
+		log.Printf("spicedb EnsureTicketRequester %s: %v (continuing)", id, wErr)
+	}
 }
 
 // moveTargetGate applies the POST project-write standard to the destination of
@@ -783,6 +799,11 @@ func (h *TicketHandler) BulkUpdate(w http.ResponseWriter, r *http.Request) {
 		results = append(results, res)
 		if ut != nil {
 			updated = append(updated, ut)
+			// Same ordering rule as the single Update: a moved row's project
+			// relation is written before the response (see syncProjectMove).
+			if req.Patch.ProjectID != nil && ut.ProjectID != nil {
+				h.syncProjectMove(ut.ID, *ut.ProjectID, ut.RequesterID)
+			}
 		}
 	}
 
@@ -791,15 +812,12 @@ func (h *TicketHandler) BulkUpdate(w http.ResponseWriter, r *http.Request) {
 	// the whole batch; r.Context() is cancelled once the handler returns.
 	if h.writer != nil && len(updated) > 0 {
 		type sync struct {
-			id   uuid.UUID
-			asg  string
-			proj *uuid.UUID
-			reqr string
+			id  uuid.UUID
+			asg string
 		}
-		movedProject := req.Patch.ProjectID != nil
 		syncs := make([]sync, len(updated))
 		for i, t := range updated {
-			syncs[i] = sync{id: t.ID, asg: t.AssigneeID, proj: t.ProjectID, reqr: t.RequesterID}
+			syncs[i] = sync{id: t.ID, asg: t.AssigneeID}
 		}
 		go func() {
 			bgctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -807,14 +825,6 @@ func (h *TicketHandler) BulkUpdate(w http.ResponseWriter, r *http.Request) {
 			for _, s := range syncs {
 				if wErr := h.writer.ReplaceTicketAssignee(bgctx, s.id, s.asg); wErr != nil {
 					log.Printf("spicedb ReplaceTicketAssignee %s: %v (continuing)", s.id, wErr)
-				}
-				if movedProject && s.proj != nil {
-					if wErr := h.writer.ReplaceTicketProject(bgctx, s.id, *s.proj); wErr != nil {
-						log.Printf("spicedb ReplaceTicketProject %s: %v (continuing)", s.id, wErr)
-					}
-					if wErr := h.writer.EnsureTicketRequester(bgctx, s.id, s.reqr); wErr != nil {
-						log.Printf("spicedb EnsureTicketRequester %s: %v (continuing)", s.id, wErr)
-					}
 				}
 			}
 		}()

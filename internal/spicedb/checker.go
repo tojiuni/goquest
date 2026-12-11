@@ -23,6 +23,14 @@ type Checker struct {
 	c *Client
 }
 
+// fullyConsistent makes reads observe every write acknowledged before the read
+// starts. The default (minimize_latency) may answer from a snapshot older than a
+// just-acknowledged write, so a ticket moved to a new project could still be
+// checked against its old project right after the move.
+var fullyConsistent = &v1.Consistency{
+	Requirement: &v1.Consistency_FullyConsistent{FullyConsistent: true},
+}
+
 // CanViewTicket returns true if userID may view the ticket.
 // It selects can_view_project or can_view_restricted based on visibility.
 func (ch *Checker) CanViewTicket(ctx context.Context, ticketID uuid.UUID, userID string, visibility VisibilityMode) (bool, error) {
@@ -53,6 +61,7 @@ func (ch *Checker) Check(ctx context.Context, objType, objID, permission, userID
 // holds permission. A live Checker is always restricted (unrestricted=false).
 func (ch *Checker) VisibleResourceIDs(ctx context.Context, objType, permission, userID string) ([]string, bool, error) {
 	stream, err := ch.c.inner.LookupResources(ctx, &v1.LookupResourcesRequest{
+		Consistency:        fullyConsistent,
 		ResourceObjectType: objType,
 		Permission:         permission,
 		Subject: &v1.SubjectReference{
@@ -81,9 +90,10 @@ func (ch *Checker) check(ctx context.Context, resType, resID, permission, subTyp
 		subID = subjectID(subID)
 	}
 	resp, err := ch.c.inner.CheckPermission(ctx, &v1.CheckPermissionRequest{
-		Resource:   &v1.ObjectReference{ObjectType: resType, ObjectId: resID},
-		Permission: permission,
-		Subject:    &v1.SubjectReference{Object: &v1.ObjectReference{ObjectType: subType, ObjectId: subID}},
+		Consistency: fullyConsistent,
+		Resource:    &v1.ObjectReference{ObjectType: resType, ObjectId: resID},
+		Permission:  permission,
+		Subject:     &v1.SubjectReference{Object: &v1.ObjectReference{ObjectType: subType, ObjectId: subID}},
 	})
 	if err != nil {
 		return false, fmt.Errorf("spicedb check %s/%s %s: %w", resType, resID, permission, err)
