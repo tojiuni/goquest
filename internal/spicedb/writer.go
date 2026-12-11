@@ -75,6 +75,16 @@ func (w *Writer) AddTicketViewer(ctx context.Context, ticketID uuid.UUID, userID
 	return w.write(ctx, touch(TypeTicket, ticketID.String(), "restricted_viewer", TypeUser, userID, ""))
 }
 
+// EnsureTicketRequester (re)writes the requester relation. Tickets created without
+// a project never get it at create time (WriteTicket is project-scoped), so a later
+// project move must add it, or the requester rule in can_manage never matches.
+func (w *Writer) EnsureTicketRequester(ctx context.Context, ticketID uuid.UUID, requesterID string) error {
+	if requesterID == "" {
+		return nil
+	}
+	return w.write(ctx, touch(TypeTicket, ticketID.String(), "requester", TypeUser, requesterID, ""))
+}
+
 // ReplaceTicketProject points the ticket's project relation at a new project:
 // it removes any existing project relation, then writes the new one. Idempotent
 // — safe to call on every project move.

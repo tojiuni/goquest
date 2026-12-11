@@ -50,6 +50,7 @@ func (m *mockWriter) ReplaceTicketAssignee(_ context.Context, _ uuid.UUID, _ str
 	return nil
 }
 func (m *mockWriter) ReplaceTicketProject(_ context.Context, _, _ uuid.UUID) error { return nil }
+func (m *mockWriter) EnsureTicketRequester(_ context.Context, _ uuid.UUID, _ string) error { return nil }
 
 // ── mock store ────────────────────────────────────────────────────
 

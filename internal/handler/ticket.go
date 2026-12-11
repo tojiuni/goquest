@@ -575,7 +575,7 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 	// Keep SpiceDB's assignee (and, on a project move, project) relation in
 	// sync after an update (best-effort).
 	// Detached bounded context — r.Context() is cancelled when the handler returns.
-	tid, asg := t.ID, t.AssigneeID
+	tid, asg, reqr := t.ID, t.AssigneeID, t.RequesterID
 	movedProject := req.ProjectID != nil
 	newProject := t.ProjectID
 	go func() {
@@ -587,6 +587,9 @@ func (h *TicketHandler) Update(w http.ResponseWriter, r *http.Request) {
 		if movedProject && newProject != nil {
 			if wErr := h.writer.ReplaceTicketProject(bgctx, tid, *newProject); wErr != nil {
 				log.Printf("spicedb ReplaceTicketProject %s: %v (continuing)", tid, wErr)
+			}
+			if wErr := h.writer.EnsureTicketRequester(bgctx, tid, reqr); wErr != nil {
+				log.Printf("spicedb EnsureTicketRequester %s: %v (continuing)", tid, wErr)
 			}
 		}
 	}()
@@ -739,11 +742,12 @@ func (h *TicketHandler) BulkUpdate(w http.ResponseWriter, r *http.Request) {
 			id   uuid.UUID
 			asg  string
 			proj *uuid.UUID
+			reqr string
 		}
 		movedProject := req.Patch.ProjectID != nil
 		syncs := make([]sync, len(updated))
 		for i, t := range updated {
-			syncs[i] = sync{id: t.ID, asg: t.AssigneeID, proj: t.ProjectID}
+			syncs[i] = sync{id: t.ID, asg: t.AssigneeID, proj: t.ProjectID, reqr: t.RequesterID}
 		}
 		go func() {
 			bgctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -755,6 +759,9 @@ func (h *TicketHandler) BulkUpdate(w http.ResponseWriter, r *http.Request) {
 				if movedProject && s.proj != nil {
 					if wErr := h.writer.ReplaceTicketProject(bgctx, s.id, *s.proj); wErr != nil {
 						log.Printf("spicedb ReplaceTicketProject %s: %v (continuing)", s.id, wErr)
+					}
+					if wErr := h.writer.EnsureTicketRequester(bgctx, s.id, s.reqr); wErr != nil {
+						log.Printf("spicedb EnsureTicketRequester %s: %v (continuing)", s.id, wErr)
 					}
 				}
 			}

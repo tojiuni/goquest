@@ -49,3 +49,4 @@ func (n *NoopWriter) ReplaceTicketAssignee(_ context.Context, _ uuid.UUID, _ str
 	return nil
 }
 func (n *NoopWriter) ReplaceTicketProject(_ context.Context, _, _ uuid.UUID) error { return nil }
+func (n *NoopWriter) EnsureTicketRequester(_ context.Context, _ uuid.UUID, _ string) error { return nil }
