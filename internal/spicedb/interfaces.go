@@ -38,6 +38,7 @@ type RelationshipWriter interface {
 	AddTicketViewer(ctx context.Context, ticketID uuid.UUID, userID string) error
 	ReplaceTicketAssignee(ctx context.Context, ticketID uuid.UUID, assigneeID string) error
 	ReplaceTicketProject(ctx context.Context, ticketID, projectID uuid.UUID) error
+	EnsureTicketRequester(ctx context.Context, ticketID uuid.UUID, requesterID string) error
 }
 
 // Ensure concrete types satisfy interfaces.
