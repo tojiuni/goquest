@@ -57,6 +57,18 @@ func TestCommentHandler_List_InvalidLimitRejected(t *testing.T) {
 	}
 }
 
+func TestCommentHandler_List_InvalidOffsetRejected(t *testing.T) {
+	for _, raw := range []string{"-1", "x"} {
+		svc := &stubCommentSvc{}
+		srv := httptest.NewServer(commentRouter(handler.NewCommentHandler(svc, nil)))
+		status := getCommentStatus(t, srv, "?limit=10&offset="+raw)
+		srv.Close()
+		if status != http.StatusBadRequest {
+			t.Fatalf("offset=%s: status = %d, want 400", raw, status)
+		}
+	}
+}
+
 func TestCommentHandler_List_LimitClampedToMax(t *testing.T) {
 	svc := &stubCommentSvc{}
 	srv := httptest.NewServer(commentRouter(handler.NewCommentHandler(svc, nil)))

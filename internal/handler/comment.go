@@ -181,7 +181,14 @@ func (h *CommentHandler) List(w http.ResponseWriter, r *http.Request) {
 		if limit > maxCommentPage {
 			limit = maxCommentPage
 		}
-		offset := parseIntQuery(r.URL.Query().Get("offset"), 0)
+		offset := 0
+		if raw := r.URL.Query().Get("offset"); raw != "" {
+			offset, convErr = strconv.Atoi(raw)
+			if convErr != nil || offset < 0 {
+				writeError(w, http.StatusBadRequest, "invalid offset")
+				return
+			}
+		}
 		list, err = h.svc.ListPage(r.Context(), tid, includeInternal, limit, offset)
 	} else {
 		list, err = h.svc.ListByTicket(r.Context(), tid, includeInternal)
