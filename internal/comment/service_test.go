@@ -45,6 +45,20 @@ func (s *fakeStore) ListByTicket(_ context.Context, ticketID uuid.UUID, includeI
 	return out, nil
 }
 
+// ListPage mirrors the pg query: newest-first window, returned oldest-first.
+func (s *fakeStore) ListPage(ctx context.Context, ticketID uuid.UUID, includeInternal bool, limit, offset int) ([]*comment.Comment, error) {
+	all, _ := s.ListByTicket(ctx, ticketID, includeInternal)
+	end := len(all) - offset
+	if end < 0 {
+		return nil, nil
+	}
+	start := end - limit
+	if start < 0 {
+		start = 0
+	}
+	return all[start:end], nil
+}
+
 func (s *fakeStore) Update(_ context.Context, id uuid.UUID, body string) (*comment.Comment, error) {
 	c, ok := s.items[id]
 	if !ok {

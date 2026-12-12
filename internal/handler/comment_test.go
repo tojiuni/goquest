@@ -21,6 +21,8 @@ type stubCommentSvc struct {
 	created    *comment.Comment
 	list       []*comment.Comment
 	gotInclude bool
+	gotLimit   int
+	gotOffset  int
 	err        error
 }
 
@@ -42,6 +44,12 @@ func (s *stubCommentSvc) Create(_ context.Context, ticketID uuid.UUID, authorID 
 
 func (s *stubCommentSvc) ListByTicket(_ context.Context, _ uuid.UUID, includeInternal bool) ([]*comment.Comment, error) {
 	s.gotInclude = includeInternal
+	return s.list, s.err
+}
+
+func (s *stubCommentSvc) ListPage(_ context.Context, _ uuid.UUID, includeInternal bool, limit, offset int) ([]*comment.Comment, error) {
+	s.gotInclude = includeInternal
+	s.gotLimit, s.gotOffset = limit, offset
 	return s.list, s.err
 }
 

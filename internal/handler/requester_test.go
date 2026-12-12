@@ -129,6 +129,9 @@ type requesterCommentSvc struct{ list []*comment.Comment }
 func (s requesterCommentSvc) ListByTicket(context.Context, uuid.UUID, bool) ([]*comment.Comment, error) {
 	return s.list, nil
 }
+func (s requesterCommentSvc) ListPage(context.Context, uuid.UUID, bool, int, int) ([]*comment.Comment, error) {
+	return s.list, nil
+}
 func (s requesterCommentSvc) Create(context.Context, uuid.UUID, string, comment.AuthorKind, comment.CreateReq) (*comment.Comment, error) {
 	return nil, nil
 }
