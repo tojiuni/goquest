@@ -57,6 +57,10 @@ func (svc *Service) ListByTicket(ctx context.Context, ticketID uuid.UUID, includ
 	return svc.store.ListByTicket(ctx, ticketID, includeInternal)
 }
 
+func (svc *Service) ListPage(ctx context.Context, ticketID uuid.UUID, includeInternal bool, limit, offset int) ([]*Comment, error) {
+	return svc.store.ListPage(ctx, ticketID, includeInternal, limit, offset)
+}
+
 func (svc *Service) Update(ctx context.Context, id uuid.UUID, authorID string, req UpdateReq) (*Comment, error) {
 	if strings.TrimSpace(req.Body) == "" {
 		return nil, errors.New("comment body is required")

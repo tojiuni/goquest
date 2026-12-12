@@ -63,6 +63,37 @@ func (s *pgStore) ListByTicket(ctx context.Context, ticketID uuid.UUID, includeI
 	return list, rows.Err()
 }
 
+func (s *pgStore) ListPage(ctx context.Context, ticketID uuid.UUID, includeInternal bool, limit, offset int) ([]*Comment, error) {
+	q := `SELECT ` + commentSelectFields + ` FROM ticket_comments WHERE ticket_id=$1`
+	if !includeInternal {
+		q += " AND is_internal = FALSE AND is_draft = FALSE"
+	}
+	q += " ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3"
+
+	rows, err := s.db.Query(ctx, q, ticketID, limit, offset)
+	if err != nil {
+		return nil, fmt.Errorf("list comments page: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*Comment
+	for rows.Next() {
+		c, err := scanComment(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Fetched newest-first; return oldest-first like ListByTicket.
+	for i, j := 0, len(list)-1; i < j; i, j = i+1, j-1 {
+		list[i], list[j] = list[j], list[i]
+	}
+	return list, nil
+}
+
 func (s *pgStore) Update(ctx context.Context, id uuid.UUID, body string) (*Comment, error) {
 	_, err := s.db.Exec(ctx, `UPDATE ticket_comments SET body=$2 WHERE id=$1`, id, body)
 	if err != nil {

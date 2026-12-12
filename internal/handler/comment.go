@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -18,6 +19,7 @@ import (
 type CommentSvc interface {
 	Create(ctx context.Context, ticketID uuid.UUID, authorID string, kind comment.AuthorKind, req comment.CreateReq) (*comment.Comment, error)
 	ListByTicket(ctx context.Context, ticketID uuid.UUID, includeInternal bool) ([]*comment.Comment, error)
+	ListPage(ctx context.Context, ticketID uuid.UUID, includeInternal bool, limit, offset int) ([]*comment.Comment, error)
 	Update(ctx context.Context, id uuid.UUID, authorID string, req comment.UpdateReq) (*comment.Comment, error)
 	Delete(ctx context.Context, id uuid.UUID, authorID string) error
 	Publish(ctx context.Context, id uuid.UUID, actorKind comment.AuthorKind) error
@@ -53,6 +55,9 @@ type MentionEmitter interface {
 type MentionNotifier interface {
 	Notify(ctx context.Context, t *ticket.Ticket, commentID uuid.UUID, authorID string, created []*mention.Mention)
 }
+
+// maxCommentPage caps ?limit= on the comment list.
+const maxCommentPage = 500
 
 type CommentHandler struct {
 	requester      *RequesterResolver
@@ -164,7 +169,23 @@ func (h *CommentHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	includeInternal := h.canSeeInternal(r)
-	list, err := h.svc.ListByTicket(r.Context(), tid, includeInternal)
+	var list []*comment.Comment
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		// Opt-in window: the newest {limit} comments, skipping {offset} newest.
+		// Without limit the full list is returned, as before.
+		limit, convErr := strconv.Atoi(raw)
+		if convErr != nil || limit <= 0 {
+			writeError(w, http.StatusBadRequest, "invalid limit")
+			return
+		}
+		if limit > maxCommentPage {
+			limit = maxCommentPage
+		}
+		offset := parseIntQuery(r.URL.Query().Get("offset"), 0)
+		list, err = h.svc.ListPage(r.Context(), tid, includeInternal, limit, offset)
+	} else {
+		list, err = h.svc.ListByTicket(r.Context(), tid, includeInternal)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
