@@ -27,3 +27,25 @@ func TestExtractTitleNames(t *testing.T) {
 		})
 	}
 }
+
+func TestExtractRefsTitleNames(t *testing.T) {
+	cases := []struct {
+		name  string
+		texts []string
+		want  []string
+	}{
+		{"refs line in body", []string{"fix things\n\nRefs: goq-foo"}, []string{"goq-foo"}},
+		{"case and spacing", []string{"refs:goq-foo"}, []string{"goq-foo"}},
+		{"not at line start", []string{"see Refs: goq-foo inline"}, nil},
+		{"refs does not span lines", []string{"Refs:\ngoq-foo"}, nil},
+		{"branch text ignored", []string{"feature/goq-foo"}, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := ExtractRefsTitleNames(c.texts...)
+			if !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("ExtractRefsTitleNames(%q) = %v, want %v", c.texts, got, c.want)
+			}
+		})
+	}
+}

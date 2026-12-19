@@ -147,9 +147,19 @@ func (s *Service) resolveTickets(ctx context.Context, provider string, repo *Vcs
 	for _, tn := range ExtractTitleNames(ev.Branch) {
 		headRef[tn] = true
 	}
+	// A "Refs:" line in the commit message or PR body marks its ticket link-only:
+	// it is linked, but the head-ref match does not transition it (Refs wins).
+	refs := map[string]bool{}
+	for _, tn := range ExtractRefsTitleNames(ev.CommitMsg, ev.PRBody) {
+		refs[tn] = true
+	}
+	linkOnly := map[uuid.UUID]bool{}
 	for _, tn := range ExtractTitleNames(ev.Branch, ev.CommitMsg, ev.PRTitle, ev.PRBody) {
 		if t := s.resolveTicketByTitleName(ctx, repo, tn); t != nil {
-			add(t, headRef[tn])
+			if refs[tn] {
+				linkOnly[t.ID] = true
+			}
+			add(t, headRef[tn] && !refs[tn])
 		}
 	}
 	if ev.Kind == CommitPushed {
@@ -157,6 +167,13 @@ func (s *Service) resolveTickets(ctx context.Context, provider string, repo *Vcs
 			if t := s.resolveTicketByTitleName(ctx, repo, branchTicketTitleName(bl)); t != nil {
 				add(t, true) // branch-link inheritance is a head-ref signal
 			}
+		}
+	}
+	// Refs wins over any head-ref match for the same ticket, including the
+	// branch-link inheritance above: a Refs-named ticket is link-only.
+	for i := range out {
+		if linkOnly[out[i].t.ID] {
+			out[i].headRef = false
 		}
 	}
 	return out
