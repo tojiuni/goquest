@@ -24,7 +24,9 @@ func ExtractTitleNames(texts ...string) []string {
 
 // refsLineRe matches a "Refs:" line (case-insensitive) in free text; group 1 is
 // the rest of the line, where the title_name tokens are.
-var refsLineRe = regexp.MustCompile(`(?im)^[ \t]*refs[ \t]*:[ \t]*(.*)$`)
+// The optional list marker covers "- Refs:", "* Refs:", "+ Refs:" and "1. Refs:"
+// bullets, which is how PR bodies usually carry it.
+var refsLineRe = regexp.MustCompile(`(?im)^[ \t]*(?:(?:[-*+]|\d+\.)[ \t]+)?refs[ \t]*:[ \t]*(.*)$`)
 
 // ExtractRefsTitleNames returns the title_name tokens named on "Refs:" lines
 // across the input texts. A Refs line marks the ticket as link-only: it is

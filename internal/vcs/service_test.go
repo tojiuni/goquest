@@ -739,3 +739,22 @@ func TestProcessRefsDoesNotAffectOtherHeadRefTicket(t *testing.T) {
 		t.Fatalf("Refs ticket must stay in_progress, got %s", other.Status)
 	}
 }
+
+func TestProcessRefsBulletLinksButDoesNotTransition(t *testing.T) {
+	st := newFakeStore()
+	_ = st.CreateRepo(context.Background(), repoFixture(true))
+	tk := &ticket.Ticket{ID: uuid.New(), TitleName: "goq-bullet", Status: ticket.StatusInProgress}
+	tickets := &fakeTickets{byName: map[string]*ticket.Ticket{"goq-bullet": tk}}
+	svc := NewService(st, tickets, &fakeComments{})
+
+	err := svc.Process(context.Background(), "github", VcsEvent{
+		Kind: PRMerged, Repo: "tojiuni/goquest", Branch: "feature/goq-bullet", PRBaseRef: "main",
+		PRNumber: 80, PRTitle: "stage", PRBody: "## Summary\n- partial\n- Refs: goq-bullet",
+		PRMerged: true, URL: "https://gh/pr/80"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.Status != ticket.StatusInProgress {
+		t.Fatalf("bulleted Refs ticket must NOT transition, got %s", tk.Status)
+	}
+}
