@@ -21,3 +21,21 @@ func ExtractTitleNames(texts ...string) []string {
 	}
 	return out
 }
+
+// refsLineRe matches a "Refs:" line (case-insensitive) in free text; group 1 is
+// the rest of the line, where the title_name tokens are.
+var refsLineRe = regexp.MustCompile(`(?im)^[ \t]*refs[ \t]*:[ \t]*(.*)$`)
+
+// ExtractRefsTitleNames returns the title_name tokens named on "Refs:" lines
+// across the input texts. A Refs line marks the ticket as link-only: it is
+// linked but never transitioned, even when the branch also carries its
+// title_name (see resolveTickets).
+func ExtractRefsTitleNames(texts ...string) []string {
+	var lines []string
+	for _, t := range texts {
+		for _, m := range refsLineRe.FindAllStringSubmatch(t, -1) {
+			lines = append(lines, m[1])
+		}
+	}
+	return ExtractTitleNames(lines...)
+}

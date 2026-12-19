@@ -664,3 +664,78 @@ func TestProcessPRHeadFailureDoesNotBlockLinking(t *testing.T) {
 		t.Fatalf("observer failure must not fail the webhook: %v", err)
 	}
 }
+
+// Refs: marks a referenced ticket link-only even when the branch also carries
+// its title_name (G3, ticket 49a62778): the link is kept, no transition happens.
+func TestProcessRefsLineLinksButDoesNotTransitionHeadRef(t *testing.T) {
+	st := newFakeStore()
+	_ = st.CreateRepo(context.Background(), repoFixture(true))
+	tk := &ticket.Ticket{ID: uuid.New(), TitleName: "goq-stage-one", Status: ticket.StatusInProgress}
+	tickets := &fakeTickets{byName: map[string]*ticket.Ticket{"goq-stage-one": tk}}
+	svc := NewService(st, tickets, &fakeComments{})
+
+	err := svc.Process(context.Background(), "github", VcsEvent{
+		Kind: PRMerged, Repo: "tojiuni/goquest", Branch: "feature/goq-stage-one", PRBaseRef: "main",
+		PRNumber: 70, PRTitle: "stage one of goq-stage-one", PRBody: "partial work\n\nRefs: goq-stage-one",
+		PRMerged: true, URL: "https://gh/pr/70"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var linked bool
+	for _, l := range st.links {
+		if l.TicketID == tk.ID {
+			linked = true
+		}
+	}
+	if !linked {
+		t.Fatal("Refs-named ticket should still be linked")
+	}
+	if tk.Status != ticket.StatusInProgress {
+		t.Fatalf("Refs-named ticket must NOT transition, got %s", tk.Status)
+	}
+}
+
+// Regression: without a Refs line, a head-ref (branch) match still transitions.
+func TestProcessHeadRefWithoutRefsStillTransitions(t *testing.T) {
+	st := newFakeStore()
+	_ = st.CreateRepo(context.Background(), repoFixture(true))
+	tk := &ticket.Ticket{ID: uuid.New(), TitleName: "goq-final", Status: ticket.StatusInProgress}
+	tickets := &fakeTickets{byName: map[string]*ticket.Ticket{"goq-final": tk}}
+	svc := NewService(st, tickets, &fakeComments{})
+
+	err := svc.Process(context.Background(), "github", VcsEvent{
+		Kind: PRMerged, Repo: "tojiuni/goquest", Branch: "feature/goq-final", PRBaseRef: "main",
+		PRNumber: 71, PRTitle: "goq-final done", PRBody: "all done",
+		PRMerged: true, URL: "https://gh/pr/71"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.Status != ticket.StatusCompleted {
+		t.Fatalf("head-ref ticket without Refs should complete, got %s", tk.Status)
+	}
+}
+
+// Refs on one ticket must not suppress the head-ref transition of another
+// ticket named by the branch.
+func TestProcessRefsDoesNotAffectOtherHeadRefTicket(t *testing.T) {
+	st := newFakeStore()
+	_ = st.CreateRepo(context.Background(), repoFixture(true))
+	impl := &ticket.Ticket{ID: uuid.New(), TitleName: "goq-impl2", Status: ticket.StatusInProgress}
+	other := &ticket.Ticket{ID: uuid.New(), TitleName: "goq-context2", Status: ticket.StatusInProgress}
+	tickets := &fakeTickets{byName: map[string]*ticket.Ticket{"goq-impl2": impl, "goq-context2": other}}
+	svc := NewService(st, tickets, &fakeComments{})
+
+	err := svc.Process(context.Background(), "github", VcsEvent{
+		Kind: PRMerged, Repo: "tojiuni/goquest", Branch: "feature/goq-impl2", PRBaseRef: "main",
+		PRNumber: 72, PRTitle: "impl", PRBody: "Refs: goq-context2",
+		PRMerged: true, URL: "https://gh/pr/72"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if impl.Status != ticket.StatusCompleted {
+		t.Fatalf("branch ticket should complete, got %s", impl.Status)
+	}
+	if other.Status != ticket.StatusInProgress {
+		t.Fatalf("Refs ticket must stay in_progress, got %s", other.Status)
+	}
+}
