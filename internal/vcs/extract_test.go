@@ -49,3 +49,26 @@ func TestExtractRefsTitleNames(t *testing.T) {
 		})
 	}
 }
+
+func TestExtractRefsTitleNamesListMarker(t *testing.T) {
+	cases := []struct {
+		name  string
+		texts []string
+		want  []string
+	}{
+		{"dash bullet", []string{"changes:\n- Refs: goq-foo"}, []string{"goq-foo"}},
+		{"star bullet", []string{"* refs: goq-foo"}, []string{"goq-foo"}},
+		{"plus bullet", []string{"+ Refs:goq-foo"}, []string{"goq-foo"}},
+		{"ordered item", []string{"1. Refs: goq-foo"}, []string{"goq-foo"}},
+		{"indented bullet", []string{"  - Refs: goq-foo"}, []string{"goq-foo"}},
+		{"bullet mid-line stays unmatched", []string{"see - Refs: goq-foo"}, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := ExtractRefsTitleNames(c.texts...)
+			if !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("ExtractRefsTitleNames(%q) = %v, want %v", c.texts, got, c.want)
+			}
+		})
+	}
+}
