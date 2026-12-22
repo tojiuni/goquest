@@ -37,6 +37,7 @@ import (
 	"github.com/tojiuni/goquest/internal/integration"
 	"github.com/tojiuni/goquest/internal/macro"
 	"github.com/tojiuni/goquest/internal/magic"
+	"github.com/tojiuni/goquest/internal/memberrequest"
 	"github.com/tojiuni/goquest/internal/mention"
 	"github.com/tojiuni/goquest/internal/mentionnotify"
 	"github.com/tojiuni/goquest/internal/migrate"
@@ -310,6 +311,22 @@ func main() {
 	}
 	wsH := handler.NewWorkspaceHandler(wsSvc)
 	pjH := handler.NewProjectHandler(pjSvc, sdbChecker)
+
+	// Member requests (2e810f22): optional. Routes stay unregistered (404) unless
+	// tokenhub approval settings are present.
+	var mrH *handler.MemberRequestHandler
+	if mrCfg := (memberrequest.Config{
+		TokenhubURL:  os.Getenv("MEMBER_APPROVAL_TOKENHUB_URL"),
+		TokenURL:     os.Getenv("MEMBER_APPROVAL_TOKEN_URL"),
+		ClientID:     os.Getenv("MEMBER_APPROVAL_CLIENT_ID"),
+		ClientSecret: os.Getenv("MEMBER_APPROVAL_CLIENT_SECRET"),
+	}); mrCfg.Enabled() {
+		mrH = handler.NewMemberRequestHandler(memberrequest.NewService(
+			memberrequest.NewPGStore(pool),
+			memberrequest.NewHTTPApprovalClient(mrCfg),
+			pjStore, wsStore, sdbWriter,
+		))
+	}
 	tagH := handler.NewTagHandler(tagSvc)
 	xpH := handler.NewXPHandler(xpSvc)
 
@@ -477,6 +494,11 @@ func main() {
 			r.Use(auth.EnforceKeyRateLimit(rdb))
 
 			// ── Devices (mobile push, Phase 7) ────────────────────
+			if mrH != nil {
+				r.Post("/member-requests", mrH.Create)
+				r.Get("/member-requests/{id}", mrH.Get)
+				r.Post("/member-requests/{id}/apply", mrH.Apply)
+			}
 			r.Post("/devices/register", deviceH.Register)
 			r.Get("/devices", deviceH.List)
 			r.Delete("/devices/{id}", deviceH.Delete)
