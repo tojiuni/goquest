@@ -15,6 +15,9 @@ type contextKey string
 
 const requesterKey contextKey = "requester_id"
 
+// subjectKey holds the JWT sub only; it is set by the JWT and skip-mode paths.
+const subjectKey contextKey = "subject_id"
+
 type Claims struct {
 	jwt.RegisteredClaims
 	Sub           string `json:"sub"`
@@ -34,6 +37,7 @@ func Middleware(jwksURL string, skip bool) func(http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				// inject a dev placeholder so RequesterID never returns empty
 				ctx := context.WithValue(r.Context(), requesterKey, "dev-user")
+				ctx = context.WithValue(ctx, subjectKey, "dev-user")
 				next.ServeHTTP(w, r.WithContext(ctx))
 			})
 		}
@@ -66,6 +70,7 @@ func Middleware(jwksURL string, skip bool) func(http.Handler) http.Handler {
 			}
 
 			ctx := context.WithValue(r.Context(), requesterKey, requesterFromClaims(claims))
+			ctx = context.WithValue(ctx, subjectKey, subjectFromClaims(claims))
 			ctx = context.WithValue(ctx, jwtIdentityKey, &JWTIdentity{
 				Audience:      append([]string(nil), claims.Audience...),
 				Email:         claims.Email,
@@ -82,6 +87,28 @@ func Middleware(jwksURL string, skip bool) func(http.Handler) http.Handler {
 func RequesterID(r *http.Request) string {
 	v, _ := r.Context().Value(requesterKey).(string)
 	return v
+}
+
+// SubjectID returns the token subject (JWT sub, actor id). Unlike RequesterID
+// it never returns the email, so it is safe to send to services that key on
+// actor id. Empty when the request was not authenticated by a JWT.
+func SubjectID(r *http.Request) string {
+	v, _ := r.Context().Value(subjectKey).(string)
+	return v
+}
+
+// WithSubjectID returns a copy of ctx with the subject id set. For tests.
+func WithSubjectID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, subjectKey, id)
+}
+
+// subjectFromClaims returns the actor id: sub, falling back to the registered
+// Subject. The email claim is never used here.
+func subjectFromClaims(c *Claims) string {
+	if c.Sub != "" {
+		return c.Sub
+	}
+	return c.Subject
 }
 
 // WithRequesterID returns a copy of ctx with the requester id set.

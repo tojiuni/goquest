@@ -141,9 +141,9 @@ func TestJWKSURLs(t *testing.T) {
 func TestOrgFromClaims(t *testing.T) {
 	orgID := uuid.New()
 	cases := []struct {
-		name  string
-		c     Claims
-		want  *OrgCtx
+		name string
+		c    Claims
+		want *OrgCtx
 	}{
 		{"admin", Claims{OrgID: orgID.String(), OrgRole: "admin"}, &OrgCtx{ID: orgID, Role: "admin"}},
 		{"member", Claims{OrgID: orgID.String(), OrgRole: "member"}, &OrgCtx{ID: orgID, Role: "member"}},
@@ -174,5 +174,32 @@ func TestOrgFromRequest_RoundTrip(t *testing.T) {
 	r = r.WithContext(WithOrgCtx(r.Context(), o))
 	if got := OrgFrom(r); got == nil || got.ID != o.ID {
 		t.Fatalf("OrgFrom = %v, want %v", got, o)
+	}
+}
+
+// A token with a verified email and a sub must yield the sub as the actor id.
+// RequesterID keeps preferring the email, so the two accessors differ here.
+func TestSubjectFromClaims_IgnoresVerifiedEmail(t *testing.T) {
+	c := &Claims{Email: "ops@example.com", EmailVerified: true, RegisteredClaims: jwt.RegisteredClaims{Subject: "fallback"}, Sub: "actor-123"}
+	if got := subjectFromClaims(c); got != "actor-123" {
+		t.Fatalf("subject = %q, want actor-123", got)
+	}
+	if got := requesterFromClaims(c); got != "ops@example.com" {
+		t.Fatalf("requester = %q, want the verified email", got)
+	}
+}
+
+func TestSubjectFromClaims_FallsBackToRegisteredSubject(t *testing.T) {
+	c := &Claims{RegisteredClaims: jwt.RegisteredClaims{Subject: "reg-sub"}}
+	if got := subjectFromClaims(c); got != "reg-sub" {
+		t.Fatalf("subject = %q, want reg-sub", got)
+	}
+}
+
+func TestSubjectID_EmptyWithoutJWT(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r = r.WithContext(WithRequesterID(r.Context(), "someone@example.com"))
+	if got := SubjectID(r); got != "" {
+		t.Fatalf("api-key style request must not yield a subject, got %q", got)
 	}
 }

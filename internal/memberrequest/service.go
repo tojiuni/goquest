@@ -126,7 +126,7 @@ func (s *Service) Create(ctx context.Context, requester string, in CreateInput) 
 	valid := (fromRole == "" && (in.ToRole == "viewer" || in.ToRole == "member")) ||
 		(fromRole == "viewer" && in.ToRole == "member")
 	if !valid {
-		return nil, fail(409, fmt.Sprintf("change %q -> %q is not handled by member requests", fromRole, in.ToRole))
+		return nil, fail(409, "this role change is not handled by member requests")
 	}
 
 	wsm, err := s.workspaces.GetMember(ctx, in.WorkspaceID, target)

@@ -28,24 +28,26 @@ type memberRequestCreateBody struct {
 	Role        string `json:"role"`
 }
 
+// memberRequestView is the only response shape. It carries no roles or names,
+// because any authenticated actor can create a request for any project.
 type memberRequestView struct {
-	ID          string `json:"id"`
-	Status      string `json:"status"`
-	WorkspaceID string `json:"workspace_id"`
-	ProjectID   string `json:"project_id"`
-	Target      string `json:"target_actor_id"`
-	FromRole    string `json:"from_role"`
-	ToRole      string `json:"role"`
-	ApprovedBy  string `json:"approved_by,omitempty"`
+	ID     string `json:"id"`
+	Status string `json:"status"`
 }
 
 func viewOf(r *memberrequest.Request) memberRequestView {
-	return memberRequestView{
-		ID: r.ID.String(), Status: r.Status,
-		WorkspaceID: r.WorkspaceID.String(), ProjectID: r.ProjectID.String(),
-		Target: r.Target, FromRole: r.FromRole, ToRole: r.ToRole,
-		ApprovedBy: r.ApprovedBy,
+	return memberRequestView{ID: r.ID.String(), Status: r.Status}
+}
+
+// requesterOf returns the JWT sub. Requests without one are refused, so an
+// email-only identity cannot be sent to tokenhub as an actor id.
+func requesterOf(w http.ResponseWriter, r *http.Request) (string, bool) {
+	sub := auth.SubjectID(r)
+	if sub == "" {
+		writeError(w, http.StatusUnauthorized, "actor subject required")
+		return "", false
 	}
+	return sub, true
 }
 
 func writeMemberRequestErr(w http.ResponseWriter, err error) {
@@ -74,7 +76,11 @@ func (h *MemberRequestHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "project_id must be a uuid")
 		return
 	}
-	out, err := h.svc.Create(r.Context(), auth.RequesterID(r), memberrequest.CreateInput{
+	requester, ok := requesterOf(w, r)
+	if !ok {
+		return
+	}
+	out, err := h.svc.Create(r.Context(), requester, memberrequest.CreateInput{
 		WorkspaceID: wid, ProjectID: pid, Target: body.Target, ToRole: body.Role,
 	})
 	if err != nil {
@@ -86,12 +92,16 @@ func (h *MemberRequestHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 // Get handles GET /api/v1/member-requests/{id}. Only the requester can read it.
 func (h *MemberRequestHandler) Get(w http.ResponseWriter, r *http.Request) {
+	requester, ok := requesterOf(w, r)
+	if !ok {
+		return
+	}
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "id must be a uuid")
 		return
 	}
-	out, err := h.svc.Get(r.Context(), auth.RequesterID(r), id)
+	out, err := h.svc.Get(r.Context(), requester, id)
 	if err != nil {
 		writeMemberRequestErr(w, err)
 		return
@@ -101,12 +111,16 @@ func (h *MemberRequestHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 // Apply handles POST /api/v1/member-requests/{id}/apply.
 func (h *MemberRequestHandler) Apply(w http.ResponseWriter, r *http.Request) {
+	requester, ok := requesterOf(w, r)
+	if !ok {
+		return
+	}
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "id must be a uuid")
 		return
 	}
-	out, err := h.svc.Apply(r.Context(), auth.RequesterID(r), id)
+	out, err := h.svc.Apply(r.Context(), requester, id)
 	if err != nil {
 		writeMemberRequestErr(w, err)
 		return
