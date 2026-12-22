@@ -108,6 +108,10 @@ func (s *Service) Create(ctx context.Context, requester string, in CreateInput) 
 		return nil, err
 	}
 
+	if !ValidDisplayName(ws.Name) || !ValidDisplayName(pj.Name) {
+		return nil, fail(400, "workspace or project name cannot be used in an approval request")
+	}
+
 	fromRole := ""
 	pm, err := s.projects.GetMember(ctx, in.ProjectID, target)
 	switch {

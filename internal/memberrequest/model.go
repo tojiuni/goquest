@@ -4,9 +4,13 @@
 package memberrequest
 
 import (
+	"unicode"
+	"unicode/utf8"
+
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"golang.org/x/text/unicode/norm"
 	"time"
 
 	"github.com/google/uuid"
@@ -81,4 +85,25 @@ func Digest(reason []byte) string {
 // MarshalReason returns the canonical reason JSON for r (struct field order).
 func MarshalReason(r Reason) ([]byte, error) {
 	return json.Marshal(r)
+}
+
+// ValidDisplayName mirrors the name rules tokenhub applies to reason fields:
+// 1–128 characters, NFC, and no backtick, newline, control, or zero-width
+// characters. A name that fails here would only come back as a tokenhub 400.
+func ValidDisplayName(s string) bool {
+	n := utf8.RuneCountInString(s)
+	if n < 1 || n > 128 || !norm.NFC.IsNormalString(s) {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r == '`', r == '\n', r == '\r':
+			return false
+		case unicode.IsControl(r):
+			return false
+		case r == 0x200B, r == 0x200C, r == 0x200D, r == 0x2060, r == 0xFEFF:
+			return false
+		}
+	}
+	return true
 }

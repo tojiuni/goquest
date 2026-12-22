@@ -3,6 +3,7 @@ package memberrequest
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -483,5 +484,30 @@ func TestApplyWhilePendingReturnsPending(t *testing.T) {
 	got, err := e.svc.Apply(context.Background(), "sess-a", r.ID)
 	if err != nil || got.Status != StatusPending {
 		t.Fatalf("want pending, got %v / %+v", err, got)
+	}
+}
+
+func TestValidDisplayName(t *testing.T) {
+	ok := []string{"toji", "Wonjang 워크스페이스", "a"}
+	bad := []string{"", "a`b", "x\ny", "tab\there", "zero\u200bwidth", strings.Repeat("x", 129), "e\u0301"}
+	for _, s := range ok {
+		if !ValidDisplayName(s) {
+			t.Errorf("want valid: %q", s)
+		}
+	}
+	for _, s := range bad {
+		if ValidDisplayName(s) {
+			t.Errorf("want invalid: %q", s)
+		}
+	}
+}
+
+func TestCreateRejectsUnapprovableProjectName(t *testing.T) {
+	e := newEnv(t)
+	e.pj.projects[e.pid].Name = "bad`name"
+	_, err := e.svc.Create(context.Background(), "sess-a", CreateInput{
+		WorkspaceID: e.wid, ProjectID: e.pid, Target: "sess-1", ToRole: "member"})
+	if codeOf(err) != 400 {
+		t.Fatalf("want 400, got %v", err)
 	}
 }
